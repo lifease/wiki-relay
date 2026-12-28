@@ -1,0 +1,206 @@
+# 探查英文维基 Category:Molecular biology 的完整分类树（只走 categorymembers，不取正文）。
+# 产物：category_tree.json（节点+边+统计）、category_tree.csv、cat_pages.jsonl（各分类直接条目）
+name: Wiki Category Tree - en Molecular biology
+
+on:
+  workflow_dispatch:
+    inputs:
+      root_category:
+        description: '根分类（不含 Category: 前缀亦可）'
+        required: true
+        default: 'Category:Molecular biology'
+      depth:
+        description: '最大深度：0=仅根，1=一级子分类，-1=全递归'
+        required: true
+        default: '-1'
+      max_subcats:
+        description: '遍历子分类总数上限'
+        required: true
+        default: '4000'
+      max_run_seconds:
+        description: '最长运行秒数（超出则停止并标记 truncated）'
+        required: true
+        default: '1200'
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: BFS category tree
+        env:
+          ROOT_CATEGORY: ${{ inputs.root_category }}
+          DEPTH: ${{ inputs.depth }}
+          MAX_SUBCATS: ${{ inputs.max_subcats }}
+          MAX_RUN_SECONDS: ${{ inputs.max_run_seconds }}
+          REPO: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import csv, json, os, time, urllib.parse, urllib.request
+          from collections import deque, Counter
+          from pathlib import Path
+
+          API = "https://en.wikipedia.org/w/api.php"
+          UA = f"WikiCategoryTree/1.0 (https://github.com/{os.environ['REPO']}; educational use)"
+          root = os.environ["ROOT_CATEGORY"].strip()
+          if not root.startswith("Category:"):
+              root = "Category:" + root
+          max_depth = int(os.environ["DEPTH"])
+          max_subcats = int(os.environ["MAX_SUBCATS"])
+          max_run = float(os.environ.get("MAX_RUN_SECONDS", "1200"))
+          out = Path("exports/en_molbio_tree")
+          out.mkdir(parents=True, exist_ok=True)
+          t0 = time.time()
+          started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+          def api(params, tries=5):
+              params = dict(params, action="query", format="json", formatversion="2")
+              url = API + "?" + urllib.parse.urlencode(params)
+              last = None
+              for i in range(tries):
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": UA})
+                      with urllib.request.urlopen(req, timeout=45) as resp:
+                          return json.load(resp)
+                  except Exception as e:
+                      last = e
+                      time.sleep(1.5 * (2 ** i))
+              raise RuntimeError("API failed: %s" % last)
+
+          nodes = {}   # category -> dict
+          edges = []   # [parent, child]
+          order = []   # BFS order for stable output
+          pages_out = []  # {"category","depth","pages":[[pageid,title],...]}
+          visited = {root}
+          nodes[root] = {"category": root, "depth": 0, "parents": [],
+                         "direct_pages": 0, "direct_subcats": 0,
+                         "unvisited_subcats": 0}
+          order.append(root)
+          q = deque([(root, 0)])
+          truncated = False
+          capped_subcats = False
+
+          while q:
+              if time.time() - t0 > max_run:
+                  truncated = True
+                  break
+              cat, d = q.popleft()
+              pages, subs = [], []
+              cont = {}
+              while True:
+                  p = {"list": "categorymembers", "cmtitle": cat,
+                       "cmlimit": "500", "cmnamespace": "0|14"}
+                  p.update(cont)
+                  data = api(p)
+                  for m in data.get("query", {}).get("categorymembers", []):
+                      ns = m.get("ns")
+                      if ns == 0:
+                          pages.append([m.get("pageid"), m.get("title", "")])
+                      elif ns == 14:
+                          subs.append(m.get("title", ""))
+                  if "continue" in data:
+                      cont = data["continue"]
+                  else:
+                      break
+              nodes[cat]["direct_pages"] = len(pages)
+              nodes[cat]["direct_subcats"] = len(subs)
+              pages_out.append({"category": cat, "depth": d, "pages": pages})
+              for sub in subs:
+                  edges.append([cat, sub])
+                  if sub in visited:
+                      if sub in nodes and cat not in nodes[sub]["parents"]:
+                          nodes[sub]["parents"].append(cat)
+                      continue
+                  if len(visited) >= max_subcats:
+                      capped_subcats = True
+                      nodes[cat]["unvisited_subcats"] += 1
+                      continue
+                  if max_depth != -1 and d >= max_depth:
+                      nodes[cat]["unvisited_subcats"] += 1
+                      continue
+                  visited.add(sub)
+                  nodes[sub] = {"category": sub, "depth": d + 1, "parents": [cat],
+                                "direct_pages": 0, "direct_subcats": 0,
+                                "unvisited_subcats": 0}
+                  order.append(sub)
+                  q.append((sub, d + 1))
+              if len(order) % 25 == 0:
+                  print("visited=%d queue=%d current=%s" % (len(order), len(q), cat), flush=True)
+              time.sleep(0.05)
+
+          # 统计
+          depth_hist = Counter(nodes[c]["depth"] for c in order)
+          multi_parent = [c for c in order if len(nodes[c]["parents"]) > 1]
+          union_pages = set()
+          for rec in pages_out:
+              for pid, _t in rec["pages"]:
+                  if pid is not None:
+                      union_pages.add(pid)
+
+          stats = {
+              "categories_total": len(order),
+              "max_depth_reached": max(depth_hist) if depth_hist else 0,
+              "depth_histogram": {str(k): v for k, v in sorted(depth_hist.items())},
+              "edges_total": len(edges),
+              "multi_parent_categories": len(multi_parent),
+              "multi_parent_sample": multi_parent[:30],
+              "unique_direct_pages": len(union_pages),
+              "truncated_by_time": truncated,
+              "truncated_by_subcat_cap": capped_subcats,
+              "elapsed_seconds": round(time.time() - t0, 1),
+          }
+
+          with open(out / "category_tree.csv", "w", newline="", encoding="utf-8-sig") as f:
+              w = csv.writer(f)
+              w.writerow(["category", "depth", "first_parent", "parent_count",
+                          "direct_pages", "direct_subcats", "unvisited_subcats"])
+              for c in order:
+                  n = nodes[c]
+                  w.writerow([c, n["depth"], n["parents"][0] if n["parents"] else "",
+                              len(n["parents"]), n["direct_pages"],
+                              n["direct_subcats"], n["unvisited_subcats"]])
+
+          with open(out / "cat_pages.jsonl", "w", encoding="utf-8") as f:
+              for rec in pages_out:
+                  f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+          tree = {
+              "root": root, "lang": "en", "max_depth_param": max_depth,
+              "max_subcats": max_subcats, "max_run_seconds": max_run,
+              "started_at": started,
+              "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "stats": stats,
+              "edges": edges,
+              "nodes": [nodes[c] for c in order],
+              "source": "Wikipedia Action API (en.wikipedia.org), CC BY-SA 4.0",
+          }
+          (out / "category_tree.json").write_text(
+              json.dumps(tree, ensure_ascii=False, indent=1), encoding="utf-8")
+          (out / "tree_summary.json").write_text(
+              json.dumps({"root": root, "started_at": started, "stats": stats},
+                         ensure_ascii=False, indent=2), encoding="utf-8")
+          print("TREE_STATS", json.dumps(stats, ensure_ascii=False), flush=True)
+          PY
+
+      - name: Commit tree CSV and summary
+        run: |
+          git config user.name  "wiki-relay-bot"
+          git config user.email "wiki-relay-bot@users.noreply.github.com"
+          git add exports/en_molbio_tree/category_tree.csv exports/en_molbio_tree/tree_summary.json exports/en_molbio_tree/category_tree.json
+          git diff --cached --quiet || git commit -m "chore: en:Molecular biology category tree scan"
+          git push
+
+      - name: Upload tree artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: en-molbio-tree
+          path: |
+            exports/en_molbio_tree/category_tree.json
+            exports/en_molbio_tree/category_tree.csv
+            exports/en_molbio_tree/cat_pages.jsonl
+            exports/en_molbio_tree/tree_summary.json
+          retention-days: 30
