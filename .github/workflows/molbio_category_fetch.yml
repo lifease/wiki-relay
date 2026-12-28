@@ -1,7 +1,7 @@
 # 上传到仓库 .github/workflows/molbio_category_fetch.yml
 # 在 GitHub Actions 服务器上递归遍历英文维基 Category:Molecular biology，
 # 批量获取主命名空间条目的 wikitext 与纯文本，产出成员清单与打包数据集。
-name: Wiki Category Fetch (en: Molecular biology)
+name: Wiki Category Fetch - en Molecular biology
 
 on:
   workflow_dispatch:
