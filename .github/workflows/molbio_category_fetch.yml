@@ -1,0 +1,182 @@
+# 上传到仓库 .github/workflows/molbio_category_fetch.yml
+# 在 GitHub Actions 服务器上递归遍历英文维基 Category:Molecular biology，
+# 批量获取主命名空间条目的 wikitext 与纯文本，产出成员清单与打包数据集。
+name: Wiki Category Fetch (en: Molecular biology)
+
+on:
+  workflow_dispatch:
+    inputs:
+      root_category:
+        description: '根分类名（不含 Category: 前缀亦可）'
+        required: true
+        default: 'Category:Molecular biology'
+      depth:
+        description: '递归深度：0=仅直接成员，1=含一级子分类，2=二级，-1=全递归'
+        required: true
+        default: '1'
+      max_pages:
+        description: '条目总数上限（防分类图膨胀）'
+        required: true
+        default: '1500'
+      max_subcats:
+        description: '遍历子分类总数上限'
+        required: true
+        default: '300'
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch category members and article text
+        env:
+          ROOT_CATEGORY: ${{ inputs.root_category }}
+          DEPTH: ${{ inputs.depth }}
+          MAX_PAGES: ${{ inputs.max_pages }}
+          MAX_SUBCATS: ${{ inputs.max_subcats }}
+          REPO: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import csv, gzip, json, os, time, urllib.parse, urllib.request
+          from collections import deque
+          from pathlib import Path
+
+          API = "https://en.wikipedia.org/w/api.php"
+          UA = f"WikiCategoryFetch/1.0 (https://github.com/{os.environ['REPO']}; educational use)"
+          root = os.environ["ROOT_CATEGORY"].strip()
+          if not root.startswith("Category:"):
+              root = "Category:" + root
+          depth = int(os.environ["DEPTH"])
+          max_pages = int(os.environ["MAX_PAGES"])
+          max_subcats = int(os.environ["MAX_SUBCATS"])
+          out = Path("exports/en_molbio")
+          out.mkdir(parents=True, exist_ok=True)
+          started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+          def api(params, tries=5):
+              params = dict(params, action="query", format="json", formatversion="2")
+              url = API + "?" + urllib.parse.urlencode(params)
+              last = None
+              for i in range(tries):
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": UA})
+                      with urllib.request.urlopen(req, timeout=45) as resp:
+                          return json.load(resp)
+                  except Exception as e:
+                      last = e
+                      time.sleep(1.5 * (2 ** i))
+              raise RuntimeError(f"API failed: {last}")
+
+          # 1) BFS 遍历分类树，仅保留 ns=0 条目与 ns=14 子分类
+          visited_cats = {root}
+          q = deque([(root, 0)])
+          members = {}   # pageid -> {pageid, title, depth, source_category}
+          subcat_count = 0
+          while q:
+              cat, d = q.popleft()
+              cont = {}
+              while True:
+                  p = {"list": "categorymembers", "cmtitle": cat, "cmlimit": "500",
+                       "cmnamespace": "0|14"}
+                  p.update(cont)
+                  data = api(p)
+                  for m in data.get("query", {}).get("categorymembers", []):
+                      ns = m.get("ns", 0)
+                      pid = m.get("pageid")
+                      title = m.get("title", "")
+                      if ns == 0:
+                          if pid not in members and len(members) < max_pages:
+                              members[pid] = {"pageid": pid, "title": title,
+                                              "depth": d, "source_category": cat}
+                      elif ns == 14 and title.startswith("Category:"):
+                          if title not in visited_cats and (depth == -1 or d < depth) \
+                             and subcat_count < max_subcats:
+                              visited_cats.add(title)
+                              subcat_count += 1
+                              q.append((title, d + 1))
+                  if "continue" in data:
+                      cont = data["continue"]
+                  else:
+                      break
+              print("category:", cat, "depth", d, "members", len(members), "subcats", len(visited_cats), flush=True)
+              if len(members) >= max_pages:
+                  break
+
+          # 2) 批量取正文（每批 25 个 pageid），wikipedia API 最多 50
+          pids = list(members.keys())
+          pages = []
+          redirects = []
+          BATCH = 25
+          for i in range(0, len(pids), BATCH):
+              batch = pids[i:i+BATCH]
+              data = api({"prop": "revisions|extracts|info",
+                          "pageids": "|".join(str(x) for x in batch),
+                          "rvprop": "content|timestamp|ids", "rvslots": "main",
+                          "explaintext": "1", "redirects": "1", "inprop": "url"})
+              for r in data.get("query", {}).get("redirects", []):
+                  redirects.append(r)
+              for page in data.get("query", {}).get("pages", []):
+                  pid = page.get("pageid")
+                  meta = members.get(pid)
+                  if not meta:
+                      # 重定向后落到目标页，pageid 可能不在原始成员表
+                      continue
+                  rev = (page.get("revisions") or [{}])[0]
+                  rec = dict(meta)
+                  rec.update({
+                      "resolved_title": page.get("title"),
+                      "timestamp": rev.get("timestamp"),
+                      "wikitext": rev.get("slots", {}).get("main", {}).get("content", ""),
+                      "plaintext": page.get("extract", ""),
+                      "source_url": page.get("fullurl", ""),
+                  })
+                  pages.append(rec)
+              print("batch", i // BATCH + 1, "/", (len(pids) + BATCH - 1) // BATCH,
+                    "collected", len(pages), flush=True)
+              time.sleep(0.3)
+
+          # 3) 写出成员清单（CSV）、完整 JSONL.GZ 与 manifest
+          with open(out / "members.csv", "w", newline="", encoding="utf-8-sig") as f:
+              w = csv.DictWriter(f, fieldnames=["pageid", "title", "depth", "source_category"])
+              w.writeheader()
+              for pid in pids:
+                  w.writerow(members[pid])
+
+          with gzip.open(out / "pages.jsonl.gz", "wt", encoding="utf-8", compresslevel=6) as f:
+              for rec in pages:
+                  f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+          manifest = {
+              "root_category": root, "lang": "en", "depth": depth,
+              "max_pages": max_pages, "max_subcats": max_subcats,
+              "started_at": started, "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "categories_visited": len(visited_cats), "member_pageids": len(pids),
+              "pages_fetched": len(pages), "redirects": len(redirects),
+              "source": "Wikipedia Action API (en.wikipedia.org), CC BY-SA 4.0",
+              "files": ["members.csv", "pages.jsonl.gz", "manifest.json"],
+          }
+          (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("MANIFEST", json.dumps(manifest, ensure_ascii=False), flush=True)
+          PY
+
+      - name: Commit manifest and member list
+        run: |
+          git config user.name  "wiki-relay-bot"
+          git config user.email "wiki-relay-bot@users.noreply.github.com"
+          git add exports/en_molbio/manifest.json exports/en_molbio/members.csv
+          git diff --cached --quiet || git commit -m "chore: en:Molecular biology category members"
+          git push
+
+      - name: Upload full dataset artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: en-molbio-dataset
+          path: |
+            exports/en_molbio/pages.jsonl.gz
+            exports/en_molbio/members.csv
+            exports/en_molbio/manifest.json
+          retention-days: 30
