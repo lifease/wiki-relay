@@ -1,0 +1,19 @@
+{
+  "root_category": "Category:Molecular biology",
+  "lang": "en",
+  "depth": 1,
+  "max_pages": 1500,
+  "max_subcats": 300,
+  "started_at": "2026-12-28T08:24:20Z",
+  "finished_at": "2026-12-28T08:25:03Z",
+  "categories_visited": 24,
+  "member_pageids": 1500,
+  "pages_fetched": 1486,
+  "redirects": 23,
+  "source": "Wikipedia Action API (en.wikipedia.org), CC BY-SA 4.0",
+  "files": [
+    "members.csv",
+    "pages.jsonl.gz",
+    "manifest.json"
+  ]
+}
