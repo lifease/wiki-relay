@@ -2,14 +2,82 @@
   "root_category": "Category:Molecular biology",
   "lang": "en",
   "depth": 1,
-  "max_pages": 1500,
+  "max_pages": 5000,
   "max_subcats": 300,
-  "started_at": "2026-12-28T08:24:20Z",
-  "finished_at": "2026-12-28T08:25:03Z",
+  "started_at": "2026-12-28T08:31:42Z",
+  "finished_at": "2026-12-28T08:33:06Z",
   "categories_visited": 24,
-  "member_pageids": 1500,
-  "pages_fetched": 1486,
-  "redirects": 23,
+  "member_pageids": 2502,
+  "pages_fetched": 2483,
+  "redirects": 33,
+  "truncated": false,
+  "missing_count": 16,
+  "missing_sample": [
+    {
+      "pageid": 2514209,
+      "title": "Nucleoprotein"
+    },
+    {
+      "pageid": 27557506,
+      "title": "Nucleic acid templated chemistry"
+    },
+    {
+      "pageid": 2892265,
+      "title": "Nick (DNA)"
+    },
+    {
+      "pageid": 28821203,
+      "title": "UCL Faculty of Life Sciences"
+    },
+    {
+      "pageid": 4027792,
+      "title": "Cis-regulatory element"
+    },
+    {
+      "pageid": 7766542,
+      "title": "Microarray analysis techniques"
+    },
+    {
+      "pageid": 14729037,
+      "title": "Response element"
+    },
+    {
+      "pageid": 1226356,
+      "title": "Primary transcript"
+    },
+    {
+      "pageid": 58052112,
+      "title": "PGC-1α"
+    },
+    {
+      "pageid": 7766542,
+      "title": "Microarray analysis techniques"
+    },
+    {
+      "pageid": 60426,
+      "title": "Symbiogenesis"
+    },
+    {
+      "pageid": 9486164,
+      "title": "Phosphorylethanolamine"
+    },
+    {
+      "pageid": 3837839,
+      "title": "Protein trimer"
+    },
+    {
+      "pageid": 23748305,
+      "title": "Bayer"
+    },
+    {
+      "pageid": 794132,
+      "title": "Wye College"
+    },
+    {
+      "pageid": 1705007,
+      "title": "Tau protein"
+    }
+  ],
   "source": "Wikipedia Action API (en.wikipedia.org), CC BY-SA 4.0",
   "files": [
     "members.csv",
