@@ -17,7 +17,7 @@ on:
       max_pages:
         description: '条目总数上限（防分类图膨胀）'
         required: true
-        default: '1500'
+        default: '5000'
       max_subcats:
         description: '遍历子分类总数上限'
         required: true
@@ -108,8 +108,10 @@ jobs:
 
           # 2) 批量取正文（每批 25 个 pageid），wikipedia API 最多 50
           pids = list(members.keys())
+          by_title = {rec["title"]: rec for rec in members.values()}
           pages = []
           redirects = []
+          missing = []
           BATCH = 25
           for i in range(0, len(pids), BATCH):
               batch = pids[i:i+BATCH]
@@ -121,9 +123,10 @@ jobs:
                   redirects.append(r)
               for page in data.get("query", {}).get("pages", []):
                   pid = page.get("pageid")
-                  meta = members.get(pid)
+                  meta = members.get(pid) or by_title.get(page.get("title", ""))
                   if not meta:
-                      # 重定向后落到目标页，pageid 可能不在原始成员表
+                      # 重定向后落到目标页，pageid 与标题均不在原始成员表
+                      missing.append({"pageid": pid, "title": page.get("title")})
                       continue
                   rev = (page.get("revisions") or [{}])[0]
                   rec = dict(meta)
@@ -156,6 +159,8 @@ jobs:
               "started_at": started, "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "categories_visited": len(visited_cats), "member_pageids": len(pids),
               "pages_fetched": len(pages), "redirects": len(redirects),
+              "truncated": len(members) >= max_pages,
+              "missing_count": len(missing), "missing_sample": missing[:20],
               "source": "Wikipedia Action API (en.wikipedia.org), CC BY-SA 4.0",
               "files": ["members.csv", "pages.jsonl.gz", "manifest.json"],
           }
