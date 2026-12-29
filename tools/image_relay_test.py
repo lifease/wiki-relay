@@ -17,7 +17,7 @@ OUT = "image_test"
 QUEUE = "lists/queue_full.json"
 API = "https://commons.wikimedia.org/w/api.php"
 MAX_BYTES = 60 * 1024 * 1024
-WORKERS = 5
+WORKERS = 3
 os.makedirs(os.path.join(OUT, "files"), exist_ok=True)
 
 
@@ -76,7 +76,7 @@ def query_infos(titles):
                     infos[key(canon)] = ii
         except Exception as e:
             print("INFO_ERR", i, repr(e), flush=True)
-        time.sleep(0.15)
+        time.sleep(0.25)
     return infos
 
 
