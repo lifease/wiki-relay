@@ -30,7 +30,7 @@ def cap(s):
     return s[:1].upper() + s[1:] if s else s
 
 
-def http_get(url, timeout=90, tries=4):
+def http_get(url, timeout=90, tries=5):
     last = None
     for attempt in range(tries):
         try:
@@ -45,7 +45,7 @@ def http_get(url, timeout=90, tries=4):
                     wait = max(2.0, float(ra))
                 except (TypeError, ValueError):
                     wait = 2.0 * (2 ** attempt)
-                time.sleep(min(wait, 45) + 0.5)
+                time.sleep(min(wait, 20) + 0.5)
                 continue
             raise
         except Exception as e:
