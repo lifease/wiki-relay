@@ -1,0 +1,21 @@
+name: Wiki Image Relay - Root Test
+on:
+  workflow_dispatch:
+    inputs:
+      max_files:
+        default: '15'
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/image_relay_test.py
+        env:
+          MAX_FILES: ${{ inputs.max_files }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wiki-image-root-test
+          path: image_test/
+          retention-days: 7
