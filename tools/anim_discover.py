@@ -232,8 +232,20 @@ def main():
              "bytes": os.path.getsize(os.path.join(OUT, "discovery.json"))}
     with open(os.path.join(OUT, "probe.json"), "w", encoding="utf-8") as f:
         json.dump(probe, f, ensure_ascii=False, indent=1)
+    # carry discovery.json through the normal manifest ingestion pipeline
+    import hashlib
+    disc_path = os.path.join(OUT, "discovery.json")
+    rel = "files/%s.json" % hashlib.md5(b"discovery.json").hexdigest()
+    dest = os.path.join(OUT, rel)
+    with open(disc_path, "rb") as fi, open(dest, "wb") as fo:
+        blob = fi.read()
+        fo.write(blob)
     with open(os.path.join(OUT, "manifest.jsonl"), "w", encoding="utf-8") as f:
-        pass
+        f.write(json.dumps({"file": "discovery.json", "path": rel, "url": "",
+                            "size": len(blob), "width": 0, "height": 0,
+                            "mime": "application/json",
+                            "sha256": hashlib.sha256(blob).hexdigest(),
+                            "source_page": "", "lang": ""}, ensure_ascii=False) + "\n")
     with open(os.path.join(OUT, "errors.jsonl"), "w", encoding="utf-8") as f:
         pass
     print("DONE", json.dumps(probe), flush=True)
