@@ -116,6 +116,10 @@ def main():
         import anim_discover
         anim_discover.main()
         return
+    if mode.startswith("EXTRA:"):
+        import patch_fetch
+        patch_fetch.main()
+        return
     if mode.startswith("ANIM:"):
         import anim_fetch
         anim_fetch.main()
