@@ -116,6 +116,10 @@ def main():
         import anim_discover
         anim_discover.main()
         return
+    if mode.startswith("SURVEY:"):
+        import anim_survey
+        anim_survey.main()
+        return
     if mode.startswith("EXTRA:"):
         import patch_fetch
         patch_fetch.main()
