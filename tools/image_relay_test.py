@@ -116,6 +116,14 @@ def main():
         import anim_discover
         anim_discover.main()
         return
+    if mode.startswith("VERIFY:"):
+        import anim_verify
+        anim_verify.main()
+        return
+    if mode.startswith("THUMBS:"):
+        import anim_thumbs
+        anim_thumbs.main()
+        return
     if mode.startswith("SURVEY:"):
         import anim_survey
         anim_survey.main()
