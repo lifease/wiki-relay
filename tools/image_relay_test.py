@@ -111,6 +111,15 @@ def fetch_one(entry, infos, errors):
 
 
 def main():
+    mode = os.environ.get("MAX_FILES", "").strip()
+    if mode == "DISCOVER":
+        import anim_discover
+        anim_discover.main()
+        return
+    if mode.startswith("ANIM:"):
+        import anim_fetch
+        anim_fetch.main()
+        return
     spec = os.environ.get("MAX_FILES", "0:600").strip()
     if spec.isdigit():
         start, end = 0, int(spec)
